@@ -339,6 +339,20 @@ public class DefaultRenderersFactory implements RenderersFactory {
       extensionRendererIndex--;
     }
 
+    // Prefer the AV1 extension only for the bounded PQ formats it explicitly supports.
+    try {
+      Class<?> av1 = Class.forName("com.google.android.exoplayer2.ext.av1.Libdav1dVideoRenderer");
+      Renderer renderer = (Renderer) av1.getConstructor(long.class, Handler.class,
+          VideoRendererEventListener.class, int.class).newInstance(allowedVideoJoiningTimeMs,
+          eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
+      out.add(0, renderer);
+      extensionRendererIndex++;
+    } catch (ClassNotFoundException e) {
+      // Optional extension.
+    } catch (Exception e) {
+      Log.w(TAG, "AV1 extension unavailable", e);
+    }
+
     try {
       // Full class names used for constructor args so the LINT rule triggers if any of them move.
       // LINT.IfChange

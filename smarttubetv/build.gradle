@@ -58,7 +58,7 @@ android {
         minSdkVersion project.properties.minSdkVersion
         targetSdkVersion project.properties.targetSdkVersion
         versionCode 2479
-        versionName "32.89-arm64-baseline"
+        versionName "32.89-arm64-av1-alpha1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
 
@@ -194,6 +194,7 @@ dependencies {
     //////// BEGIN EXOPLAYER /////////
 
     implementation project(':exoplayer-library-core')
+    implementation project(':exoplayer-extension-vp9')
     implementation project(':exoplayer-library-ui')
     implementation project(':exoplayer-extension-leanback')
     implementation project(':exoplayer-extension-mediasession')
