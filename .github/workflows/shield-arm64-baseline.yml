@@ -51,9 +51,9 @@ jobs:
           unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $2 != "arm64-v8a" {bad=1} END {exit bad}'
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libshieldav1.so
           mkdir -p output
-          cp "$apk" output/SmartTube-ARM64-AV1-HDR-Alpha2.apk
+          cp "$apk" output/SmartTube-ARM64-AV1-HDR-Alpha3.apk
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: SmartTube-ARM64-AV1-HDR-Alpha2
+          name: SmartTube-ARM64-AV1-HDR-Alpha3
           path: output/*.apk
           if-no-files-found: error

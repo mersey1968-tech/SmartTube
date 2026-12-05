@@ -130,11 +130,13 @@ public class TrackSelectorUtil {
             return false;
         }
 
-        return isHdrFormat(format.id, format.codecs);
+        return (format.colorInfo != null && (format.colorInfo.colorTransfer == com.google.android.exoplayer2.C.COLOR_TRANSFER_ST2084 ||
+                format.colorInfo.colorTransfer == com.google.android.exoplayer2.C.COLOR_TRANSFER_HLG)) ||
+                isHdrFormat(format.id, format.codecs);
     }
 
     public static boolean isHdrFormat(String id, String codecs) {
-        return id != null ? isHdrFormat(id) : isHdrCodec(codecs);
+        return isHdrFormat(id) || isHdrCodec(codecs);
     }
 
     private static boolean isHdrCodec(String codec) {

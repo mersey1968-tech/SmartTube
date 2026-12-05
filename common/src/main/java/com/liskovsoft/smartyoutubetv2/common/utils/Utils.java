@@ -836,6 +836,9 @@ public class Utils {
         }
 
         if (preset.isAV1Preset() && !DeviceHelpers.isAV1ResolutionSupported(preset.getHeight())) {
+            if (com.google.android.exoplayer2.ExperimentalAv1HdrSupport.isAvailable() &&
+                    preset.getHeight() > 0 && preset.getHeight() <= 1080 &&
+                    preset.name.toLowerCase(java.util.Locale.ROOT).contains("hdr")) return true;
             return false;
         }
 
@@ -843,6 +846,10 @@ public class Utils {
     }
 
     public static boolean isFormatSupported(MediaTrack mediaTrack) {
+        // The Shield has no hardware AV1; the bounded software HDR path is independent.
+        if (com.google.android.exoplayer2.ExperimentalAv1HdrSupport.supports(mediaTrack.format)) {
+            return true;
+        }
         if (mediaTrack.isVP9Codec() && !DeviceHelpers.isVP9ResolutionSupported(TrackSelectorUtil.getRealHeight(mediaTrack.format))) {
             return false;
         }

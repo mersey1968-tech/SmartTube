@@ -282,22 +282,8 @@ public class Libdav1dVideoRenderer extends BaseRenderer {
 
   @Override
   public int supportsFormat(Format format) {
-    if (!Av1Library.isAvailable() || !MimeTypes.VIDEO_AV1.equalsIgnoreCase(format.sampleMimeType)) {
-      return FORMAT_UNSUPPORTED_TYPE;
-    }
-    if (format.drmInitData != null) return FORMAT_UNSUPPORTED_DRM;
-    if (format.width > 1920 || format.height > 1080 || format.frameRate > 60.1f) {
-      return FORMAT_EXCEEDS_CAPABILITIES;
-    }
-    // Only claim actual BT.2020 PQ HDR, not SDR or HLG.
-    boolean pq = format.colorInfo != null
-        && format.colorInfo.colorSpace == C.COLOR_SPACE_BT2020
-        && format.colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084;
-    if (!pq && format.codecs != null) {
-      pq = format.codecs.endsWith("10.0.110.09.16.09.0");
-    }
-    if (!pq) return FORMAT_UNSUPPORTED_SUBTYPE;
-    return FORMAT_HANDLED | ADAPTIVE_NOT_SEAMLESS;
+    return com.google.android.exoplayer2.ExperimentalAv1HdrSupport.supports(format)
+        ? FORMAT_HANDLED | ADAPTIVE_NOT_SUPPORTED : FORMAT_UNSUPPORTED_TYPE;
   }
 
   @Override
