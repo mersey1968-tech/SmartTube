@@ -148,7 +148,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
                                        @Nullable DrmSessionManager<FrameworkMediaCrypto> drmSessionManager, boolean playClearSamplesWithoutKeys,
                                        boolean enableDecoderFallback, Handler eventHandler, VideoRendererEventListener eventListener,
                                        long allowedVideoJoiningTimeMs, ArrayList<Renderer> out) {
-        super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys,
+        super.buildVideoRenderers(context, EXTENSION_RENDERER_MODE_OFF, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys,
                 enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
         
         if (!mPlayerTweaksData.isAmazonFrameDropFixEnabled() && !mPlayerTweaksData.isSonyFrameDropFixEnabled() && !mPlayerTweaksData.isAmlogicFixEnabled()) {
@@ -162,6 +162,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
             videoRenderer.enableSetOutputSurfaceWorkaround(true); // Force enable?
 
             replaceVideoRenderer(out, videoRenderer);
+            attachAv1Backend(out, allowedVideoJoiningTimeMs, eventHandler, eventListener);
 
             return;
         }
@@ -176,6 +177,26 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
         videoRenderer.enableSetOutputSurfaceWorkaround(true); // Force enable?
 
         replaceVideoRenderer(out, videoRenderer);
+            attachAv1Backend(out, allowedVideoJoiningTimeMs, eventHandler, eventListener);
+    }
+
+    private void attachAv1Backend(ArrayList<Renderer> out, long joiningMs, Handler handler,
+                                  VideoRendererEventListener listener) {
+        for (int i = 0; i < out.size(); i++) {
+            Renderer hardware = out.get(i);
+            if (hardware instanceof com.google.android.exoplayer2.video.MediaCodecVideoRenderer) {
+                try {
+                    Class<?> type = Class.forName("com.google.android.exoplayer2.ext.av1.Libdav1dVideoRenderer");
+                    Renderer software = (Renderer) type.getConstructor(long.class, Handler.class,
+                        VideoRendererEventListener.class, int.class).newInstance(joiningMs, handler,
+                        listener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
+                    out.set(i, new com.google.android.exoplayer2.SwitchingVideoRenderer(hardware, software));
+                } catch (Exception e) {
+                    android.util.Log.w(TAG, "AV1 backend unavailable", e);
+                }
+                return;
+            }
+        }
     }
 
     // Exo 2.12, 2.13
