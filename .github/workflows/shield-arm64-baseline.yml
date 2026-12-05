@@ -39,6 +39,23 @@ jobs:
           "$MANAGER" --sdk_root="$SDK" "ndk;27.2.12479018"
       - name: Compile dav1d and PQ renderer
         run: bash experimental/build-av1.sh
+      - name: Configure persistent experimental signing
+        env:
+          SHIELD_SIGNING: ${{ secrets.SHIELD_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SHIELD_SIGNING" ]; then
+            echo "::error::SHIELD_SIGNING repository secret must be configured before building an installable update"
+            exit 1
+          fi
+          umask 077
+          password="${SHIELD_SIGNING%%:*}"
+          key="${SHIELD_SIGNING#*:}"
+          echo "::add-mask::$password"
+          echo "::add-mask::$key"
+          printf '%s' "$key" | base64 --decode > "$RUNNER_TEMP/shield.p12"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=shield-experimental\nkeyPassword=%s\n' "$RUNNER_TEMP/shield.p12" "$password" "$password" > keystore.properties
+          keytool -list -keystore "$RUNNER_TEMP/shield.p12" -storepass "$password" -alias shield-experimental >/dev/null
       - name: Build experimental APK
         run: |
           chmod +x gradlew
@@ -50,8 +67,15 @@ jobs:
           test -n "$apk"
           unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $2 != "arm64-v8a" {bad=1} END {exit bad}'
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libshieldav1.so
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$signer"
+          "$signer" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+          grep -i 'a36fbb29f992423f84824c34ce6e8d4b35dfbcd22aa9f7d5526be05098b8486f' "$RUNNER_TEMP/cert.txt"
           mkdir -p output
           cp "$apk" output/SmartTube-ARM64-AV1-HDR-Alpha3.apk
+      - name: Remove signing material
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/shield.p12"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: SmartTube-ARM64-AV1-HDR-Alpha3
