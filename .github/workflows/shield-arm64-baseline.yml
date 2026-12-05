@@ -20,7 +20,23 @@ jobs:
           distribution: temurin
           cache: gradle
       - name: Install NDK for AV1
-        run: sdkmanager "ndk;27.2.12479018"
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then SDK="$HOME/android-sdk"; mkdir -p "$SDK"; fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [ -x "$SDK/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]; then exit 0; fi
+          MANAGER=$(find "$SDK" -name sdkmanager -type f -print -quit)
+          if [ -z "$MANAGER" ]; then
+            curl --fail --retry 3 -L https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/cmdline.zip"
+            unzip -q "$RUNNER_TEMP/cmdline.zip" -d "$RUNNER_TEMP/android-cli"
+            mkdir -p "$SDK/cmdline-tools"
+            mv "$RUNNER_TEMP/android-cli/cmdline-tools" "$SDK/cmdline-tools/latest"
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$MANAGER" --sdk_root="$SDK" "ndk;27.2.12479018"
       - name: Compile dav1d and PQ renderer
         run: bash experimental/build-av1.sh
       - name: Build experimental APK
