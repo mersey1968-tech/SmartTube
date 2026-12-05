@@ -286,7 +286,7 @@ public class Libdav1dVideoRenderer extends BaseRenderer {
       return FORMAT_UNSUPPORTED_TYPE;
     }
     if (format.drmInitData != null) return FORMAT_UNSUPPORTED_DRM;
-    if (format.width > 1920 || format.height > 1080 || format.frameRate > 30.1f) {
+    if (format.width > 1920 || format.height > 1080 || format.frameRate > 60.1f) {
       return FORMAT_EXCEEDS_CAPABILITIES;
     }
     // Only claim actual BT.2020 PQ HDR, not SDR or HLG.

@@ -1,4 +1,4 @@
-name: Shield ARM64 baseline
+name: Shield ARM64 AV1 HDR experimental
 on:
   push:
     branches: [shield-arm64-hdr-experimental]
@@ -19,20 +19,25 @@ jobs:
           java-version: '17'
           distribution: temurin
           cache: gradle
-      - name: Compile ARM64 baseline (no AV1 HDR yet)
+      - name: Install NDK for AV1
+        run: sdkmanager "ndk;27.2.12479018"
+      - name: Compile dav1d and PQ renderer
+        run: bash experimental/build-av1.sh
+      - name: Build experimental APK
         run: |
           chmod +x gradlew
           ./gradlew :smarttubetv:assembleStbetaDebug --no-daemon --stacktrace
-      - name: Verify ARM64 APK contents
+      - name: Verify ARM64 and decoder packaging
         run: |
           set -euo pipefail
           apk=$(find smarttubetv/build/outputs/apk/stbeta/debug -name '*_arm64-v8a.apk' -print -quit)
           test -n "$apk"
           unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $2 != "arm64-v8a" {bad=1} END {exit bad}'
-          mkdir -p baseline
-          cp "$apk" baseline/SmartTube-ARM64-Baseline-NOT-HDR.apk
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libshieldav1.so
+          mkdir -p output
+          cp "$apk" output/SmartTube-ARM64-AV1-HDR-Alpha1.apk
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ARM64-baseline-not-HDR
-          path: baseline/*.apk
+          name: SmartTube-ARM64-AV1-HDR-Alpha1
+          path: output/*.apk
           if-no-files-found: error
