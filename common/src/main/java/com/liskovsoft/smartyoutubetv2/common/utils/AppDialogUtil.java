@@ -328,7 +328,8 @@ public class AppDialogUtil {
                 onChanged.run();
             }
         }, enabled));
-        return OptionCategory.from(9421, OptionCategory.TYPE_RADIO_LIST, "SDR to HDR", options);
+        return OptionCategory.from(9421, OptionCategory.TYPE_RADIO_LIST,
+                "SDR to HDR — " + ShiningHdrSurface.status(), options);
     }
 
     public static OptionCategory createVideoBufferCategory(Context context) {

@@ -518,7 +518,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       MediaCodec codec = getCodec();
       if (codec != null) {
         if (Util.SDK_INT >= 23 && surface != null && !codecNeedsSetOutputSurfaceWorkaround
-            && shiningHdr == null && !ShiningHdrSurface.isEnabled(context)) {
+            && shiningHdr == null && (!ShiningHdrSurface.isEnabled(context) || shiningFailed)) {
           setOutputSurfaceV23(codec, surface);
         } else {
           releaseCodec();
@@ -592,10 +592,16 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     // AMZN_CHANGE_END
 
     Surface codecSurface = surface;
+    if (ShiningHdrSurface.isEnabled(context) && surface != dummySurface && !shiningFailed) {
+      if (tunneling) ShiningHdrSurface.report(context, "HDR bypass: tunneling active");
+      else if (codecInfo.secure || crypto != null) ShiningHdrSurface.report(context, "HDR bypass: protected stream");
+      else if (!ShiningHdrSurface.eligible(format)) ShiningHdrSurface.report(context,
+          "HDR bypass: " + format.sampleMimeType + " / " + format.colorInfo);
+    }
     if (!shiningFailed && !tunneling && !codecInfo.secure && crypto == null
         && surface != dummySurface && ShiningHdrSurface.isEnabled(context)
         && ShiningHdrSurface.eligible(format)) {
-      shiningHdr = ShiningHdrSurface.create(surface, format.width, format.height);
+      shiningHdr = ShiningHdrSurface.create(context, surface, format.width, format.height);
       if (shiningHdr != null) {
         codecSurface = shiningHdr.input();
       } else {

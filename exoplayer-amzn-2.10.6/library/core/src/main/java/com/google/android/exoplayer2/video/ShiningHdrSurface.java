@@ -67,6 +67,8 @@ public final class ShiningHdrSurface {
   private final FloatBuffer quad = ByteBuffer.allocateDirect(8*4)
       .order(ByteOrder.nativeOrder()).asFloatBuffer();
   private Handler handler;
+  private android.content.Context appContext;
+  private boolean firstFrame;
   private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
   private EGLContext context = EGL14.EGL_NO_CONTEXT;
   private EGLSurface window = EGL14.EGL_NO_SURFACE;
@@ -77,6 +79,15 @@ public final class ShiningHdrSurface {
 
   private static final String PREFS = "shining_hdr";
   private static final String ENABLED = "enabled";
+  private static volatile String status = "Not tested";
+  public static String status() { return status; }
+  static void report(android.content.Context context, String message) {
+    if (message.equals(status)) return;
+    status = message;
+    Log.i(TAG, message);
+    new Handler(android.os.Looper.getMainLooper()).post(() ->
+        android.widget.Toast.makeText(context.getApplicationContext(), message, android.widget.Toast.LENGTH_LONG).show());
+  }
   public static boolean isEnabled(android.content.Context context) {
     return context.getApplicationContext().getSharedPreferences(PREFS, 0)
         .getBoolean(ENABLED, false);
@@ -84,6 +95,7 @@ public final class ShiningHdrSurface {
   public static void setEnabled(android.content.Context context, boolean enabled) {
     context.getApplicationContext().getSharedPreferences(PREFS, 0)
         .edit().putBoolean(ENABLED, enabled).apply();
+    status = enabled ? "Waiting for SDR decoder" : "Off — native playback";
   }
   public static boolean shield() {
     return Build.VERSION.SDK_INT >= 24 && "NVIDIA".equalsIgnoreCase(Build.MANUFACTURER)
@@ -113,8 +125,9 @@ public final class ShiningHdrSurface {
     return true;
   }
 
-  static ShiningHdrSurface create(Surface output, int width, int height) {
+  static ShiningHdrSurface create(android.content.Context ctx, Surface output, int width, int height) {
     ShiningHdrSurface s = new ShiningHdrSurface();
+    s.appContext = ctx.getApplicationContext();
     s.thread.start();
     s.handler = new Handler(s.thread.getLooper());
     CountDownLatch ready = new CountDownLatch(1);
@@ -123,11 +136,13 @@ public final class ShiningHdrSurface {
       catch (RuntimeException e) {
         s.failed = true;
         Log.w(TAG, "PQ initialization failed; using native SDR", e);
+        report(s.appContext, "HDR fallback: " + e.getMessage());
         s.destroy();
       } finally { ready.countDown(); }
     });
     try {
-      if (!ready.await(3, TimeUnit.SECONDS) || s.failed || s.input == null) {
+      if (!ready.await(2, TimeUnit.SECONDS) || s.failed || s.input == null) {
+        if (!s.failed) report(s.appContext, "HDR fallback: EGL startup timed out");
         s.release();
         return null;
       }
@@ -149,20 +164,27 @@ public final class ShiningHdrSurface {
     require(EGL14.eglInitialize(display, new int[2],0,new int[2],0), "initialize");
     String ext = EGL14.eglQueryString(display,EGL14.EGL_EXTENSIONS);
     require(ext != null && ext.contains("EGL_EXT_gl_colorspace_bt2020_pq"), "PQ colorspace unavailable");
-    int[] cfg = {EGL14.EGL_RED_SIZE,10,EGL14.EGL_GREEN_SIZE,10,EGL14.EGL_BLUE_SIZE,10,
-        EGL14.EGL_ALPHA_SIZE,2,EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT,
-        EGL14.EGL_SURFACE_TYPE,EGL14.EGL_WINDOW_BIT,EGL14.EGL_NONE};
-    EGLConfig[] configs = new EGLConfig[1];
+    require(ext.contains("EGL_EXT_pixel_format_float"), "FP16 EGL unsupported");
+    // Match the original Reflite GLES3 floating-point PQ surface configuration.
+    int[] cfg = {0x3040,0x40,0x3033,4,0x3339,0x333B,
+        EGL14.EGL_RED_SIZE,16,EGL14.EGL_GREEN_SIZE,16,EGL14.EGL_BLUE_SIZE,16,
+        EGL14.EGL_ALPHA_SIZE,16,EGL14.EGL_NONE};
     int[] count = new int[1];
-    require(EGL14.eglChooseConfig(display,cfg,0,configs,0,1,count,0) && count[0]>0,"RGB10 config");
+    require(EGL14.eglChooseConfig(display,cfg,0,null,0,0,count,0) && count[0]>0,"FP16 config");
+    EGLConfig[] configs = new EGLConfig[count[0]];
+    require(EGL14.eglChooseConfig(display,cfg,0,configs,0,configs.length,count,0),"FP16 query");
+    EGLConfig selected = null;
     int[] bits = new int[1];
-    for (int channel : new int[]{EGL14.EGL_RED_SIZE,EGL14.EGL_GREEN_SIZE,EGL14.EGL_BLUE_SIZE}) {
-      require(EGL14.eglGetConfigAttrib(display,configs[0],channel,bits,0) && bits[0]==10,"10-bit channel");
+    for (int i=0;i<count[0];i++) {
+      if(EGL14.eglGetConfigAttrib(display,configs[i],0x3339,bits,0) && bits[0]==0x333B) {
+        selected=configs[i]; break;
+      }
     }
-    context = EGL14.eglCreateContext(display,configs[0],EGL14.EGL_NO_CONTEXT,
-        new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE},0);
+    require(selected!=null,"FP16 component type");
+    context = EGL14.eglCreateContext(display,selected,EGL14.EGL_NO_CONTEXT,
+        new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION,3,EGL14.EGL_NONE},0);
     require(context != EGL14.EGL_NO_CONTEXT,"context");
-    window = EGL14.eglCreateWindowSurface(display,configs[0],output,
+    window = EGL14.eglCreateWindowSurface(display,selected,output,
         new int[]{EGL_GL_COLORSPACE_KHR,EGL_GL_COLORSPACE_BT2020_PQ_EXT,EGL14.EGL_NONE},0);
     require(window != EGL14.EGL_NO_SURFACE,"PQ window");
     require(EGL14.eglMakeCurrent(display,window,window,context),"make current");
@@ -194,7 +216,7 @@ public final class ShiningHdrSurface {
     texture.setDefaultBufferSize(Math.max(1,width),Math.max(1,height));
     texture.setOnFrameAvailableListener(ignored -> draw(),handler);
     input=new Surface(texture);
-    Log.i(TAG,"RGB10 BT2020/PQ surface initialized");
+    Log.i(TAG,"FP16 BT2020/PQ surface initialized");
   }
 
   private static int shader(int type,String source) {
@@ -227,9 +249,11 @@ public final class ShiningHdrSurface {
       long ts=texture.getTimestamp(), now=System.nanoTime();
       if (ts>0 && Math.abs(ts-now)<1000000000L) EGLExt.eglPresentationTimeANDROID(display,window,Math.max(ts,now));
       require(EGL14.eglSwapBuffers(display,window),"swap");
+      if (!firstFrame) { firstFrame = true; report(appContext, "HDR: FP16 PQ frame submitted"); }
     } catch (RuntimeException e) {
       failed=true;
       Log.e(TAG,"PQ rendering failed",e);
+      report(appContext,"HDR fallback: " + e.getMessage());
     }
   }
 
