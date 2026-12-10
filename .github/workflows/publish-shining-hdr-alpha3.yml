@@ -1,0 +1,60 @@
+name: Publish tested Shining HDR Alpha 3
+on:
+  push:
+    branches: [publish-shining-hdr-alpha3]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: 2f00980c7d5794b53579e742922df33b6fffa99e
+          submodules: recursive
+          persist-credentials: false
+      - name: Retrieve and verify exact tested binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh run download 48608191391 -R "$GITHUB_REPOSITORY" -n SmartTube-Shining-HDR -D release
+          mv release/SmartTube-Shining-HDR.apk release/SmartTube-Shining-HDR-Alpha3.apk
+          cd release
+          echo 'dd3559234a7c0b0dd3caf4da0e25631d2c04512d7ca52e49b4bb4268c57524e0  SmartTube-Shining-HDR-Alpha3.apk' > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq SmartTube-Shining-HDR-Alpha3.apk
+      - name: Collect original licence notices and source information
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, zipfile
+          root=pathlib.Path('.')
+          with zipfile.ZipFile('release/Third-Party-Licences.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file() and '.git' not in p.parts and 'release' not in p.parts and p.name.upper().startswith(('LICENSE','LICENCE','NOTICE','COPYING','THIRD_PARTY')):
+                      z.write(p,str(p))
+              z.write('LICENSE','SmartTube-LICENSE')
+          PY
+          cat > release/Release-notes.md <<'EOF'
+          Unofficial experimental SmartTube fork based on 32.89, for NVIDIA Shield ARM64 only. Not affiliated with the upstream SmartTube project.
+          
+          - Optional SDR-to-HDR conversion through an FP16 BT.2020/PQ surface.
+          - Open the playback HQ/quality menu, select SDR to HDR, select On, and close the menu. The selection is saved. Off uses the original playback path.
+          - Original hardware decoder retained; no AV1 changes. Native HDR is intended to bypass conversion.
+          - The developer reported HDR working, no buffering, and smooth 4K60 playback on their Shield/Sony display. Other devices and all formats have not been tested.
+          - This is the exact tested Alpha 3 artifact, not a rebuild. Experimental 350-nit conversion curve, not a measured recreation of The Shining.
+          - Separate package: org.smarttube.shininghdr. Debug-signed test APK, not signed by upstream; not a stable or Play Store release. Future builds may require uninstalling this package if the signing key differs.
+          
+          Source: https://github.com/mersey1968-tech/SmartTube/tree/2f00980c7d5794b53579e742922df33b6fffa99e
+          Upstream: https://github.com/yuliskov/SmartTube (MIT); ExoPlayer Apache-2.0; additional licence texts supplied separately.
+          EOF
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create shining-hdr-alpha3 release/SmartTube-Shining-HDR-Alpha3.apk release/SHA256SUMS.txt release/Third-Party-Licences.zip --repo "$GITHUB_REPOSITORY" --target 2f00980c7d5794b53579e742922df33b6fffa99e --title "SmartTube Shining HDR Alpha 3 (Unofficial Shield)" --notes-file release/Release-notes.md --prerelease --latest=false
