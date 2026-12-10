@@ -1,0 +1,39 @@
+name: SmartTube Shield SDR to HDR
+on:
+  push:
+    branches: [shining-sdr-hdr]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: gradle
+      - name: Build Shield ARM64 HDR alpha
+        run: |
+          chmod +x gradlew
+          ./gradlew :smarttubetv:assembleStbetaDebug --no-daemon --stacktrace
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          apk=$(find smarttubetv/build/outputs/apk/stbeta/debug -name '*_arm64-v8a.apk' -print -quit)
+          test -n "$apk"
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $2 != "arm64-v8a" {bad=1} END {exit bad}'
+          mkdir -p output
+          cp "$apk" output/SmartTube-Shining-HDR.apk
+          sha256sum output/SmartTube-Shining-HDR.apk
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: SmartTube-Shining-HDR
+          path: output/SmartTube-Shining-HDR.apk
+          if-no-files-found: error
