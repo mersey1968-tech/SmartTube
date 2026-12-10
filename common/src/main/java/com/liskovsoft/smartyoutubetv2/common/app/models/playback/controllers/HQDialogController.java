@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
+import com.google.android.exoplayer2.video.ShiningHdrSurface;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
@@ -25,6 +26,7 @@ public class HQDialogController extends BasePlayerController {
     private final Map<Integer, OptionCategory> mCategoriesInt = new LinkedHashMap<>();
     private final Set<Runnable> mHideListeners = new HashSet<>();
     private AppDialogPresenter mAppDialogPresenter;
+    private boolean mHdrChanged;
 
     @Override
     public void onInit() {
@@ -47,6 +49,9 @@ public class HQDialogController extends BasePlayerController {
         fitVideoIntoDialog();
 
         addQualityCategories();
+        if (ShiningHdrSurface.shield()) {
+            addCategoryInt(AppDialogUtil.createShiningHdrCategory(getContext(), () -> mHdrChanged = true));
+        }
         addAudioLanguage();
         addPresetsCategory();
         addVideoZoomCategory();
@@ -172,6 +177,10 @@ public class HQDialogController extends BasePlayerController {
         mHideListeners.clear();
         mCategories.clear();
         mCategoriesInt.clear();
+        if (mHdrChanged) {
+            mHdrChanged = false;
+            if (getPlayer() != null) getPlayer().restartEngine();
+        }
     }
 
     //private void updateBackgroundPlayback() {
