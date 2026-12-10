@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.settings;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.util.Pair;
+import com.google.android.exoplayer2.video.ShiningHdrSurface;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
@@ -58,6 +59,9 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
 
         appendPlaybackModeCategory(settingsPresenter);
         appendVideoPresetsCategory(settingsPresenter);
+        if (ShiningHdrSurface.shield()) {
+            settingsPresenter.appendCategory(AppDialogUtil.createShiningHdrCategory(getContext(), () -> {}));
+        }
         appendPlayerButtonsCategory(settingsPresenter);
         //appendNetworkEngineCategory(settingsPresenter);
         appendVideoBufferCategory(settingsPresenter);
