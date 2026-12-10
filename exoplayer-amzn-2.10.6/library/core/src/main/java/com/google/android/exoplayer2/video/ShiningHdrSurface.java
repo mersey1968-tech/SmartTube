@@ -28,7 +28,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 @TargetApi(24)
-final class ShiningHdrSurface {
+public final class ShiningHdrSurface {
   private static final String TAG = "ShiningHDR";
   private static final int EGL_GL_COLORSPACE_KHR = 0x309D;
   private static final int EGL_GL_COLORSPACE_BT2020_PQ_EXT = 0x3340;
@@ -75,7 +75,17 @@ final class ShiningHdrSurface {
   private int program, tex, attr, matrix;
   private volatile boolean closing, failed;
 
-  static boolean shield() {
+  private static final String PREFS = "shining_hdr";
+  private static final String ENABLED = "enabled";
+  public static boolean isEnabled(android.content.Context context) {
+    return context.getApplicationContext().getSharedPreferences(PREFS, 0)
+        .getBoolean(ENABLED, false);
+  }
+  public static void setEnabled(android.content.Context context, boolean enabled) {
+    context.getApplicationContext().getSharedPreferences(PREFS, 0)
+        .edit().putBoolean(ENABLED, enabled).apply();
+  }
+  public static boolean shield() {
     return Build.VERSION.SDK_INT >= 24 && "NVIDIA".equalsIgnoreCase(Build.MANUFACTURER)
         && (Build.MODEL.toLowerCase(java.util.Locale.US).contains("shield")
             || Build.DEVICE.toLowerCase(java.util.Locale.US).contains("darcy")
