@@ -109,6 +109,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   private boolean codecNeedsSetOutputSurfaceWorkaround;
 
   private Surface surface;
+  private ShiningHdrSurface shiningHdr;
+  private boolean shiningFailed;
   private Surface dummySurface;
   @C.VideoScalingMode
   private int scalingMode;
@@ -511,10 +513,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     // We only need to update the codec if the surface has changed.
     if (this.surface != surface) {
       this.surface = surface;
+      shiningFailed = false;
       @State int state = getState();
       MediaCodec codec = getCodec();
       if (codec != null) {
-        if (Util.SDK_INT >= 23 && surface != null && !codecNeedsSetOutputSurfaceWorkaround) {
+        if (Util.SDK_INT >= 23 && surface != null && !codecNeedsSetOutputSurfaceWorkaround
+            && !ShiningHdrSurface.shield()) {
           setOutputSurfaceV23(codec, surface);
         } else {
           releaseCodec();
@@ -587,7 +591,26 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
             ", crypto = " + crypto );
     // AMZN_CHANGE_END
 
-    codec.configure(mediaFormat, surface, crypto, 0);
+    Surface codecSurface = surface;
+    if (!shiningFailed && !tunneling && !codecInfo.secure && crypto == null
+        && surface != dummySurface && ShiningHdrSurface.eligible(format)) {
+      shiningHdr = ShiningHdrSurface.create(surface, format.width, format.height);
+      if (shiningHdr != null) {
+        codecSurface = shiningHdr.input();
+      } else {
+        shiningFailed = true;
+      }
+    }
+    try {
+      codec.configure(mediaFormat, codecSurface, crypto, 0);
+    } catch (RuntimeException error) {
+      if (shiningHdr != null) {
+        shiningHdr.release();
+        shiningHdr = null;
+        shiningFailed = true;
+      }
+      throw error;
+    }
     if (Util.SDK_INT >= 23 && tunneling) {
       tunnelingOnFrameRenderedListener = new OnFrameRenderedListenerV23(codec);
     }
@@ -596,6 +619,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   @Override
   protected @KeepCodecResult int canKeepCodec(
       MediaCodec codec, MediaCodecInfo codecInfo, Format oldFormat, Format newFormat) {
+    if (ShiningHdrSurface.shield()
+        && ShiningHdrSurface.eligible(oldFormat) != ShiningHdrSurface.eligible(newFormat)) {
+      return KEEP_CODEC_RESULT_NO;
+    }
     if (codecInfo.isSeamlessAdaptationSupported(
             oldFormat, newFormat, /* isNewFormatComplete= */ true)
         && newFormat.width <= codecMaxValues.width
@@ -614,6 +641,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     try {
       super.releaseCodec();
     } finally {
+      if (shiningHdr != null) {
+        shiningHdr.release();
+        shiningHdr = null;
+      }
       buffersInCodecCount = 0;
     }
   }
@@ -707,6 +738,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       boolean isLastBuffer,
       Format format)
       throws ExoPlaybackException {
+    if (shiningHdr != null && shiningHdr.failed()) {
+      shiningFailed = true;
+      releaseCodec();
+      maybeInitCodec();
+      return false;
+    }
     if (initialPositionUs == C.TIME_UNSET) {
       initialPositionUs = positionUs;
     }
