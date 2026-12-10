@@ -58,7 +58,7 @@ public final class ShiningHdrSurface {
       "vec3 w=vec3(dot(c,vec3(.627404,.329283,.043313))," +
       "dot(c,vec3(.069097,.919540,.011362)),dot(c,vec3(.016391,.088013,.895595)));" +
       "float y=dot(w,vec3(.2627,.6780,.0593));" +
-      "float gain=203.+147.*smoothstep(.65,1.,y);" +
+      "float gain=180.+60.*smoothstep(.75,1.,y);" +
       "gl_FragColor=vec4(pq(w*gain),1.);}";
 
   private final HandlerThread thread = new HandlerThread("ShiningHDR-GL");
@@ -195,7 +195,7 @@ public final class ShiningHdrSurface {
           EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT,EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT,
           EGL_SMPTE2086_WHITE_POINT_X_EXT,EGL_SMPTE2086_WHITE_POINT_Y_EXT,
           EGL_SMPTE2086_MAX_LUMINANCE_EXT,EGL_SMPTE2086_MIN_LUMINANCE_EXT};
-      int[] values={35400,14600,8500,39850,6550,2300,15635,16450,17500000,5};
+      int[] values={35400,14600,8500,39850,6550,2300,15635,16450,12000000,5};
       for(int i=0;i<keys.length;i++) EGL14.eglSurfaceAttrib(display,window,keys[i],values[i]);
     }
     EGL14.eglSwapInterval(display,1);
