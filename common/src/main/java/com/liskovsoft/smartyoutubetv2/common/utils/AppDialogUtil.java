@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.text.TextUtils;
+import com.google.android.exoplayer2.video.ShiningHdrSurface;
 
 import androidx.annotation.NonNull;
 
@@ -307,6 +308,27 @@ public class AppDialogUtil {
                 !isPresetSelection));
 
         return result;
+    }
+
+    public static OptionCategory createShiningHdrCategory(Context context, Runnable onChanged) {
+        List<OptionItem> options = new ArrayList<>();
+        boolean enabled = ShiningHdrSurface.isEnabled(context);
+        options.add(UiOptionItem.from("Off — original SDR", option -> {
+            if (ShiningHdrSurface.isEnabled(context)) {
+                ShiningHdrSurface.setEnabled(context, false);
+                onChanged.run();
+            }
+        }, !enabled));
+        options.add(UiOptionItem.from("On — SDR to HDR (Shining)", option -> {
+            if (!ShiningHdrSurface.isEnabled(context)) {
+                ShiningHdrSurface.setEnabled(context, true);
+                PlayerTweaksData tweaks = PlayerTweaksData.instance(context);
+                tweaks.setTunneledPlaybackEnabled(false);
+                tweaks.setTextureViewEnabled(false);
+                onChanged.run();
+            }
+        }, enabled));
+        return OptionCategory.from(9421, OptionCategory.TYPE_RADIO_LIST, "SDR to HDR", options);
     }
 
     public static OptionCategory createVideoBufferCategory(Context context) {
