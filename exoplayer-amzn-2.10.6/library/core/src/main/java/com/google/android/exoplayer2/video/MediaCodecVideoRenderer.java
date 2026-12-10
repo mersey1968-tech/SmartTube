@@ -518,7 +518,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       MediaCodec codec = getCodec();
       if (codec != null) {
         if (Util.SDK_INT >= 23 && surface != null && !codecNeedsSetOutputSurfaceWorkaround
-            && !ShiningHdrSurface.shield()) {
+            && shiningHdr == null && !ShiningHdrSurface.isEnabled(context)) {
           setOutputSurfaceV23(codec, surface);
         } else {
           releaseCodec();
@@ -593,7 +593,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
     Surface codecSurface = surface;
     if (!shiningFailed && !tunneling && !codecInfo.secure && crypto == null
-        && surface != dummySurface && ShiningHdrSurface.eligible(format)) {
+        && surface != dummySurface && ShiningHdrSurface.isEnabled(context)
+        && ShiningHdrSurface.eligible(format)) {
       shiningHdr = ShiningHdrSurface.create(surface, format.width, format.height);
       if (shiningHdr != null) {
         codecSurface = shiningHdr.input();
@@ -619,7 +620,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
   @Override
   protected @KeepCodecResult int canKeepCodec(
       MediaCodec codec, MediaCodecInfo codecInfo, Format oldFormat, Format newFormat) {
-    if (ShiningHdrSurface.shield()
+    if (ShiningHdrSurface.isEnabled(context)
         && ShiningHdrSurface.eligible(oldFormat) != ShiningHdrSurface.eligible(newFormat)) {
       return KEEP_CODEC_RESULT_NO;
     }
