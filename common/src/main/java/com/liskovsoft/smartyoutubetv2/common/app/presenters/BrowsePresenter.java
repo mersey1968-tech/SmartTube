@@ -736,8 +736,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         mediaGroups -> {
                             getView().showProgressBar(false);
 
-                            filterHomeIfNeeded(mediaGroups);
-
                             for (MediaGroup mediaGroup : mediaGroups) {
                                 if (mediaGroup.isEmpty()) {
                                     Log.e(TAG, "loadRowsHeader: MediaGroup is empty. Group Name: " + mediaGroup.getTitle());
@@ -1020,28 +1018,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         return result != null ? result : previousSection;
-    }
-
-    private void filterHomeIfNeeded(List<MediaGroup> mediaGroups) {
-        if (mediaGroups == null || !isHomeSection()) {
-            return;
-        }
-
-        Helpers.removeIf(mediaGroups, value -> Helpers.containsAny(
-                value.getTitle(),
-                "Primetime", // Free movies and shows row
-                "News", // Top news
-                "news", // Top news
-                "NBA TV", // Sports
-                "The Life of a Showgirl", // Taylor Swift ADS
-                "FIFA", // Sports (FIFA World Cup 2026™)
-                "FORMULA 1" // Sports (FORMULA 1 BRITISH GRAND PRIX)
-        ) || Helpers.equalsAny(
-                value.getTitle(),
-                //getContext().getString(R.string.news_row_name),
-                getContext().getString(R.string.breaking_news_row_name),
-                getContext().getString(R.string.covid_news_row_name)
-        ));
     }
 
     private int moveToTopIfNeeded(MediaGroup mediaGroup) {
