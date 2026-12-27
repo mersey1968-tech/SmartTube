@@ -1,0 +1,76 @@
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
+index de110cc..6050040 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
+@@ -16,6 +16,10 @@ internal class MediaGroupOptions private constructor(val removeShorts: Boolean =
+ 
+     companion object {
+         fun create(groupType: Int, channelId: String? = null): MediaGroupOptions {
++            // Home follows the modern TV feed without local content-ranking filters.
++            // Other sections retain their existing user preferences.
++            if (groupType == MediaGroup.TYPE_HOME) return MediaGroupOptions(groupType = groupType)
++
+             val data = MediaServiceData.instance()
+             val removeShorts = (MediaGroup.TYPE_SUBSCRIPTIONS == groupType && data.isContentHidden(MediaServiceData.CONTENT_SHORTS_SUBSCRIPTIONS))
+                     || (MediaGroup.TYPE_HOME == groupType && data.isContentHidden(MediaServiceData.CONTENT_SHORTS_HOME))
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
+index e6061e2..b30668d 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
+@@ -35,7 +35,9 @@ import io.reactivex.ObservableEmitter;
+ 
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
+ 
+ class YouTubeContentService implements ContentService {
+     private static final String TAG = YouTubeContentService.class.getSimpleName();
+@@ -264,7 +266,7 @@ class YouTubeContentService implements ContentService {
+         return RxHelper.create(emitter -> {
+             checkSigned();
+ 
+-            emitGroups(emitter, getBrowseService2().getHome());
++            emitHomeGroups(emitter, getBrowseService2().getHome());
+         });
+     }
+ 
+@@ -426,6 +428,37 @@ class YouTubeContentService implements ContentService {
+         return RxHelper.fromCallable(() -> getChannelSearch(channelId, query));
+     }
+ 
++    // Home continuations can restart the feed. Preserve the server order and don't emit repeated pages.
++    private void emitHomeGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> page) {
++        Set<String> requestedKeys = new HashSet<>();
++        Set<List<String>> seenPages = new HashSet<>();
++        for (int count = 0; count < 50 && page != null && !emitter.isDisposed(); count++) {
++            List<MediaGroup> groups = page.getFirst();
++            if (groups == null || groups.isEmpty()) break;
++
++            List<String> identity = new ArrayList<>();
++            boolean hasItems = false;
++            for (MediaGroup group : groups) {
++                if (group == null) continue;
++                identity.add("row:" + group.getTitle());
++                List<MediaItem> items = group.getMediaItems();
++                if (items == null) continue;
++                for (MediaItem item : items) {
++                    if (item == null) continue;
++                    hasItems = true;
++                    identity.add("item:" + item.getVideoId() + ":" + item.getPlaylistId() + ":" + item.getChannelId() + ":" + item.getTitle());
++                }
++            }
++            if (hasItems && !seenPages.add(identity)) break;
++
++            emitGroupsPartial(emitter, groups);
++            String nextKey = page.getSecond();
++            if (emitter.isDisposed() || count == 49 || nextKey == null || !requestedKeys.add(nextKey)) break;
++            page = getBrowseService2().continueSectionList(nextKey, MediaGroup.TYPE_HOME);
++        }
++        if (!emitter.isDisposed()) emitter.onComplete();
++    }
++
+     private void emitGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> groupsAndKey) {
+         emitGroupsPartial(emitter, groupsAndKey);
+ 
