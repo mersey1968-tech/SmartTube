@@ -92,7 +92,7 @@ index ad4bafa..2f77493 100644
      }
  
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
-index e6061e2..a0151e1 100644
+index e6061e2..8876ce2 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
 @@ -35,6 +35,8 @@ import io.reactivex.ObservableEmitter;
@@ -122,7 +122,7 @@ index e6061e2..a0151e1 100644
 +    private void emitHomeGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> page) {
 +        Set<String> requestedKeys = new HashSet<>();
 +        Set<List<String>> seenPages = new HashSet<>();
-+        for (int count = 0; count < 24 && page != null && !emitter.isDisposed(); count++) {
++        for (int count = 0; count < 50 && page != null && !emitter.isDisposed(); count++) {
 +            List<MediaGroup> groups = page.getFirst();
 +            if (groups != null && !groups.isEmpty()) {
 +                List<String> identity = new ArrayList<>();
@@ -142,7 +142,7 @@ index e6061e2..a0151e1 100644
 +                emitGroupsPartial(emitter, groups);
 +            }
 +            String key = page.getSecond();
-+            if (emitter.isDisposed() || count == 23 || key == null || !requestedKeys.add(key)) break;
++            if (emitter.isDisposed() || count == 49 || key == null || !requestedKeys.add(key)) break;
 +            page = getBrowseService2().continueSectionList(key, MediaGroup.TYPE_HOME);
 +        }
 +        if (!emitter.isDisposed()) emitter.onComplete();
