@@ -74,3 +74,15 @@ index e6061e2..b30668d 100644
      private void emitGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> groupsAndKey) {
          emitGroupsPartial(emitter, groupsAndKey);
  
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
+@@ -57,7 +57,7 @@
+     private const val CONTINUATION = "\"continuation\":\"%s\""
+ 
+     fun getHomeQuery(client: AppClient): String {
+-        return PostDataHelper.createQuery(client.browseTemplate, HOME_TV)
++        return PostDataHelper.createQuery(client.browseTemplate, WHAT_TO_WATCH)
+     }
+ 
+     fun getTrendingQuery(client: AppClient): String {
