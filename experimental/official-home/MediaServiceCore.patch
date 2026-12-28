@@ -1,5 +1,5 @@
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
-index 1bc16a7..32e61ae 100644
+index 1bc16a7..6c89322 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
 @@ -49,7 +49,7 @@ object DefaultHeaders {
@@ -11,6 +11,262 @@ index 1bc16a7..32e61ae 100644
          "Mozilla/5.0 (Linux ${DeviceHelpers.getPrimaryAbi()}; Android ${Build.VERSION.RELEASE}) Cobalt/$COBALT_VER (unlike Gecko) v8/$V8_VER gles Starboard/$STARBOARD_VER, ${Build.BRAND}_ATV_${Build.HARDWARE}_0/${Build.ID} (${Build.BRAND}, ${Build.MODEL}) com.google.android.youtube.tv/$APK_VER"
  
      /// END TV Clients
+@@ -71,6 +71,8 @@ object DefaultHeaders {
+     //const val USER_AGENT_TV_DOWNGRADED = USER_AGENT_XBOX // (uses old 5 digits timeStamp format and NON-tcl player)
+     //const val USER_AGENT_TV = USER_AGENT_SAMSUNG_3 // no buffering (only 320x180 thumbs)
+     //const val USER_AGENT_TV = USER_AGENT_ATV_COMBINED // buffering badly even with protobuf params (see videoinfo)
++    @JvmStatic
++    fun androidTVActivationUserAgent(): String = USER_AGENT_ATV_COMBINED
+     const val USER_AGENT_TV = USER_AGENT_FIRE_TV // buffering?
+     //const val USER_AGENT_TV = USER_AGENT_TV_DOWNGRADED
+     const val USER_AGENT_WEB = USER_AGENT_CHROME
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppApi.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppApi.java
+index 348c0e6..8f0cb89 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppApi.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppApi.java
+@@ -51,4 +51,8 @@ public interface AppApi {
+      */
+     @GET
+     Call<ClientData> getClientData(@Url String clientUrl);
++
++    // Dedicated activation bootstrap; do not alter the global playback UA.
++    @GET
++    Call<ClientData> getActivationClientData(@Url String clientUrl, @Header("User-Agent") String userAgent);
+ }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
+index 80664e5..b728853 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
+@@ -9,6 +9,8 @@ import androidx.annotation.VisibleForTesting;
+ import com.liskovsoft.sharedutils.helpers.Helpers;
+ import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
+ import com.liskovsoft.youtubeapi.app.models.AppInfo;
++import com.liskovsoft.youtubeapi.app.models.ClientData;
++import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders;
+ import com.liskovsoft.youtubeapi.app.models.TvConfig;
+ import com.liskovsoft.youtubeapi.app.playerdata.PlayerDataExtractor;
+ import com.liskovsoft.youtubeapi.auth.V1.AuthApi;
+@@ -24,6 +26,8 @@ public class AppService {
+     private static AppService sInstance;
+     private final AppServiceCore mAppServiceCore;
+     private String mClientPlaybackNonce;
++    // Separate process-local auth pair. The existing playback cache stays intact.
++    private ClientData mActivationClientData;
+ 
+     private AppService() {
+         mAppServiceCore = new AppServiceCoreCached();
+@@ -163,6 +167,18 @@ public class AppService {
+     /**
+      * Constant used in {@link AuthApi}
+      */
++    public synchronized ClientData getActivationClientData() {
++        if (mActivationClientData == null) {
++            ClientData data = mAppServiceCore.getActivationClientData(DefaultHeaders.androidTVActivationUserAgent());
++            if (data == null || data.getClientId() == null || data.getClientId().isEmpty()
++                    || data.getClientSecret() == null || data.getClientSecret().isEmpty()) {
++                throw new IllegalStateException("Android TV activation configuration unavailable");
++            }
++            mActivationClientData = data;
++        }
++        return mActivationClientData;
++    }
++
+     public String getClientId() {
+         return mAppServiceCore.getClientId();
+     }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java
+index 244ec7a..d71680c 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java
+@@ -89,6 +89,20 @@ class AppServiceCore {
+         return clientData;
+     }
+     
++    // Retrieve the existing TV authorization configuration using the same
++    // device UA as Home. Do not overwrite the playback app-info/visitor cache.
++    @Nullable
++    public ClientData getActivationClientData(String userAgent) {
++        AppInfo appInfo = RetrofitHelper.get(mAppApi.getAppInfo(userAgent), false);
++        if (appInfo == null || appInfo.getClientUrl() == null) return null;
++        String url = appInfo.getClientUrl();
++        ClientData client = RetrofitHelper.get(mAppApi.getActivationClientData(url, userAgent), false);
++        if (client == null || client.getClientId() == null || client.getClientSecret() == null) {
++            client = RetrofitHelper.get(mAppApi.getActivationClientData(getLegacyClientUrl(url), userAgent), false);
++        }
++        return client;
++    }
++
+     private static String getLegacyClientUrl(String clientUrl) {
+         if (clientUrl == null) {
+             return null;
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApi.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApi.java
+index 59f2465..d0eee94 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApi.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApi.java
+@@ -8,6 +8,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.WithJsonPath;
+ import retrofit2.Call;
+ import retrofit2.http.Body;
+ import retrofit2.http.Headers;
++import retrofit2.http.Header;
+ import retrofit2.http.POST;
+ 
+ @WithJsonPath
+@@ -16,15 +17,31 @@ public interface AuthApi {
+     @POST("https://www.youtube.com/o/oauth2/device/code")
+     Call<UserCode> getUserCode(@Body String authQuery);
+ 
++    @Headers("Content-Type: application/json")
++    @POST("https://www.youtube.com/o/oauth2/device/code")
++    Call<UserCode> getAndroidTVUserCode(@Header("User-Agent") String userAgent, @Body String authQuery);
++
+     @Headers("Content-Type: application/json")
+     @POST("https://www.youtube.com/o/oauth2/token")
+     Call<AccessToken> getAccessToken(@Body String authQuery);
+ 
++    @Headers("Content-Type: application/json")
++    @POST("https://www.youtube.com/o/oauth2/token")
++    Call<AccessToken> getAndroidTVAccessToken(@Header("User-Agent") String userAgent, @Body String authQuery);
++
+     @Headers("Content-Type: application/json")
+     @POST("https://www.youtube.com/o/oauth2/token")
+     Call<AccessToken> updateAccessToken(@Body String authQuery);
+ 
++    @Headers("Content-Type: application/json")
++    @POST("https://www.youtube.com/o/oauth2/token")
++    Call<AccessToken> updateAndroidTVAccessToken(@Header("User-Agent") String userAgent, @Body String authQuery);
++
+     @Headers("Content-Type: application/json")
+     @POST("https://www.youtube.com/youtubei/v1/account/accounts_list")
+     Call<AccountsList> getAccountsList(@Body String authQuery);
++
++    @Headers("Content-Type: application/json")
++    @POST("https://www.youtube.com/youtubei/v1/account/accounts_list")
++    Call<AccountsList> getAndroidTVAccountsList(@Header("User-Agent") String userAgent, @Body String authQuery);
+ }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApiHelper.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApiHelper.java
+index 69e4cc2..fcca97e 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApiHelper.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthApiHelper.java
+@@ -1,6 +1,9 @@
+ package com.liskovsoft.youtubeapi.auth.V2;
+ 
+ import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
++import com.liskovsoft.youtubeapi.browse.v2.BrowseApiHelper;
++import android.os.Build;
++import org.json.JSONObject;
+ import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
+ 
+ public class AuthApiHelper {
+@@ -16,6 +19,19 @@ public class AuthApiHelper {
+         return PostDataHelper.createQueryTV("\"accountReadMask\":{\"returnOwner\":true,\"returnBrandAccounts\":true,\"returnPersonaAccounts\":false}");
+     }
+ 
++    public static String getAndroidTVAccountsListQuery() {
++        return BrowseApiHelper.INSTANCE.withAndroidTVHomeIdentity(getAccountsListQuery());
++    }
++
++    public static String getAndroidTVUserCodeQuery(String clientId) {
++        // The installation-scoped ID is intentionally retained: do not use
++        // hardware serials, Android IDs or credentials from another app.
++        String deviceModel = MODEL_NAME + Build.MANUFACTURER + " " + Build.MODEL;
++        return String.format("{\"client_id\":%s,\"device_id\":%s,\"model_name\":%s,\"scope\":%s}",
++                JSONObject.quote(clientId), JSONObject.quote(MediaServiceData.instance().getDeviceId()),
++                JSONObject.quote(deviceModel), JSONObject.quote(APP_SCOPE));
++    }
++
+     public static String getUserCodeQuery(String clientId) {
+         return String.format(USER_CODE, clientId, MediaServiceData.instance().getDeviceId(), MODEL_NAME, APP_SCOPE);
+     }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthService.java
+index 5813a05..070779d 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthService.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/auth/V2/AuthService.java
+@@ -4,6 +4,8 @@ import androidx.annotation.Nullable;
+ 
+ import com.liskovsoft.sharedutils.mylogger.Log;
+ import com.liskovsoft.youtubeapi.app.AppService;
++import com.liskovsoft.youtubeapi.app.models.ClientData;
++import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders;
+ import com.liskovsoft.googlecommon.common.models.auth.AccessToken;
+ import com.liskovsoft.googlecommon.common.models.auth.UserCode;
+ import com.liskovsoft.googlecommon.common.models.auth.info.AccountInt;
+@@ -40,10 +42,12 @@ public class AuthService {
+      * @return response with user code and device code
+      */
+     public UserCode getUserCode() {
+-        Call<UserCode> wrapper = mAuthApi.getUserCode(
+-                AuthApiHelper.getUserCodeQuery(mAppService.getClientId())
++        ClientData client = mAppService.getActivationClientData();
++        Call<UserCode> wrapper = mAuthApi.getAndroidTVUserCode(
++                DefaultHeaders.androidTVActivationUserAgent(),
++                AuthApiHelper.getAndroidTVUserCodeQuery(client.getClientId())
+         );
+-        return RetrofitHelper.get(wrapper);
++        return RetrofitHelper.get(wrapper, false);
+     }
+ 
+     /**
+@@ -53,13 +57,12 @@ public class AuthService {
+      * @return refresh token that should be stored inside the app registry for future use
+      */
+     public AccessToken getAccessToken(String deviceCode) {
+-        Call<AccessToken> wrapper = mAuthApi.getAccessToken(
+-                AuthApiHelper.getRefreshTokenQuery(
+-                        deviceCode,
+-                        mAppService.getClientId(),
+-                        mAppService.getClientSecret())
++        ClientData client = mAppService.getActivationClientData();
++        Call<AccessToken> wrapper = mAuthApi.getAndroidTVAccessToken(
++                DefaultHeaders.androidTVActivationUserAgent(),
++                AuthApiHelper.getRefreshTokenQuery(deviceCode, client.getClientId(), client.getClientSecret())
+         );
+-        return RetrofitHelper.get(wrapper);
++        return RetrofitHelper.get(wrapper, false);
+     }
+ 
+     /**
+@@ -68,12 +71,12 @@ public class AuthService {
+      * @return temporal access token
+      */
+     public AccessToken updateAccessToken(String refreshToken) {
+-        Call<AccessToken> wrapper = mAuthApi.updateAccessToken(
+-                AuthApiHelper.getAccessTokenQuery(refreshToken,
+-                        mAppService.getClientId(),
+-                        mAppService.getClientSecret())
++        ClientData client = mAppService.getActivationClientData();
++        Call<AccessToken> wrapper = mAuthApi.updateAndroidTVAccessToken(
++                DefaultHeaders.androidTVActivationUserAgent(),
++                AuthApiHelper.getAccessTokenQuery(refreshToken, client.getClientId(), client.getClientSecret())
+         );
+-        return RetrofitHelper.getWithErrors(wrapper);
++        return RetrofitHelper.getWithErrors(wrapper, false);
+     }
+ 
+     public AccessToken updateAccessTokenRaw(String rawJsonAuthData) {
+@@ -97,12 +100,7 @@ public class AuthService {
+         if (tokenResult != null && tokenResult.getRefreshToken() != null) {
+             return tokenResult;
+         } else {
+-            String msg = String.format("Error. Refresh token is empty!\nDebug data: device code: %s, client id: %s, client secret: %s\nError msg: %s",
+-                    deviceCode,
+-                    mAppService.getClientId(),
+-                    mAppService.getClientSecret(),
+-                    tokenResult != null ? tokenResult.getError() : "");
+-
++            String msg = "Android TV activation failed: refresh token unavailable";
+             Log.e(TAG, msg);
+             throw new IllegalStateException(msg);
+         }
+@@ -113,7 +111,8 @@ public class AuthService {
+      */
+     @Nullable
+     public List<AccountInt> getAccounts() {
+-        Call<AccountsList> wrapper = mAuthApi.getAccountsList(AuthApiHelper.getAccountsListQuery());
++        Call<AccountsList> wrapper = mAuthApi.getAndroidTVAccountsList(
++                DefaultHeaders.androidTVActivationUserAgent(), AuthApiHelper.getAndroidTVAccountsListQuery());
+ 
+         AccountsList accountsList = RetrofitHelper.get(wrapper);
+ 
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt
 index ed27e93..b90c919 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt
