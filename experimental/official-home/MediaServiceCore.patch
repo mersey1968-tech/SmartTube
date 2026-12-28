@@ -1,23 +1,99 @@
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
+index 1bc16a7..32e61ae 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/DefaultHeaders.kt
+@@ -49,7 +49,7 @@ object DefaultHeaders {
+     private const val USER_AGENT_ATV =
+         "Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2) Cobalt/23.lts.2.309559-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/14, Amazon_ATV_mt8695_0/NS6294 (Amazon, AFTMM) com.google.android.youtube.tv/3.02.006"
+     // Throttling! Probably, because of Chrome engine checks.
+-    private val USER_AGENT_ATV_COMBINED =
++    internal val USER_AGENT_ATV_COMBINED =
+         "Mozilla/5.0 (Linux ${DeviceHelpers.getPrimaryAbi()}; Android ${Build.VERSION.RELEASE}) Cobalt/$COBALT_VER (unlike Gecko) v8/$V8_VER gles Starboard/$STARBOARD_VER, ${Build.BRAND}_ATV_${Build.HARDWARE}_0/${Build.ID} (${Build.BRAND}, ${Build.MODEL}) com.google.android.youtube.tv/$APK_VER"
+ 
+     /// END TV Clients
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt
+index ed27e93..b90c919 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApi.kt
+@@ -7,6 +7,7 @@ import com.liskovsoft.youtubeapi.next.v2.gen.WatchNextResultContinuation
+ import retrofit2.Call
+ import retrofit2.http.Body
+ import retrofit2.http.Headers
++import retrofit2.http.Header
+ import retrofit2.http.POST
+ 
+ @WithGson
+@@ -43,6 +44,11 @@ internal interface BrowseApi {
+     @POST("https://www.youtube.com/youtubei/v1/browse")
+     fun getBrowseResultTV(@Body browseQuery: String?): Call<BrowseResultTV?>
+ 
++    // Home-only transport. Never modify the global TV playback User-Agent.
++    @Headers("Content-Type: application/json", "Referer: https://www.youtube.com/tv")
++    @POST("https://www.youtube.com/youtubei/v1/browse")
++    fun getHomeResultAndroidTV(@Header("User-Agent") userAgent: String, @Body browseQuery: String): Call<BrowseResultTV?>
++
+     @Headers(
+         "Content-Type: application/json",
+         "User-Agent: " + DefaultHeaders.USER_AGENT_WEB,
+@@ -59,6 +65,10 @@ internal interface BrowseApi {
+     @POST("https://www.youtube.com/youtubei/v1/browse")
+     fun getContinuationResultTV(@Body continuationQuery: String?): Call<WatchNextResultContinuation?>
+ 
++    @Headers("Content-Type: application/json", "Referer: https://www.youtube.com/tv")
++    @POST("https://www.youtube.com/youtubei/v1/browse")
++    fun getHomeContinuationAndroidTV(@Header("User-Agent") userAgent: String, @Body continuationQuery: String): Call<WatchNextResultContinuation?>
++
+     @Headers(
+         "Content-Type: application/json",
+         "User-Agent: " + DefaultHeaders.USER_AGENT_WEB,
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
-index 6b5d297..a3a15e7 100644
+index 6b5d297..7a0b972 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
-@@ -60,6 +60,10 @@ internal object BrowseApiHelper {
+@@ -1,5 +1,8 @@
+ package com.liskovsoft.youtubeapi.browse.v2
+ 
++import android.os.Build
++import org.json.JSONObject
++import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders
+ import com.liskovsoft.youtubeapi.browse.v1.models.grid.GridTab
+ import com.liskovsoft.youtubeapi.common.helpers.AppClient
+ import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper
+@@ -60,6 +63,21 @@ internal object BrowseApiHelper {
          return PostDataHelper.createQuery(client.browseTemplate, HOME_TV)
      }
  
-+    fun getHomeQueryWeb(): String {
-+        return PostDataHelper.createQuery(AppClient.WEB.browseTemplate, WHAT_TO_WATCH)
++    // Keep the existing TVHTML5 version and request/session data. Replace
++    // just the Home client metadata with the device's actual Android details.
++    fun withAndroidTVHomeIdentity(query: String): String {
++        val body = JSONObject(query)
++        val client = body.getJSONObject("context").getJSONObject("client")
++        client.put("userAgent", DefaultHeaders.USER_AGENT_ATV_COMBINED)
++        client.put("platform", "TV")
++        client.put("deviceMake", Build.MANUFACTURER)
++        client.put("deviceModel", Build.MODEL)
++        client.put("osName", "Android")
++        client.put("osVersion", Build.VERSION.RELEASE)
++        client.put("androidSdkVersion", Build.VERSION.SDK_INT)
++        return body.toString()
 +    }
 +
      fun getTrendingQuery(client: AppClient): String {
          return PostDataHelper.createQuery(client.browseTemplate, TRENDING)
      }
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
-index ad4bafa..2f77493 100644
+index ad4bafa..6b8430e 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
-@@ -23,14 +23,57 @@ internal open class BrowseService2 {
+@@ -6,6 +6,7 @@ import com.liskovsoft.youtubeapi.browse.v2.gen.*
+ import com.liskovsoft.youtubeapi.common.helpers.AppClient
+ import com.liskovsoft.youtubeapi.common.models.impl.mediagroup.*
+ import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
++import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders
+ import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper
+ import com.liskovsoft.youtubeapi.common.models.gen.ItemWrapper
+ import com.liskovsoft.youtubeapi.common.models.gen.getPlaylistId
+@@ -23,14 +24,9 @@ internal open class BrowseService2 {
      //}
  
      fun getHome(): Pair<List<MediaGroup?>?, String?>? {
@@ -27,69 +103,79 @@ index ad4bafa..2f77493 100644
 -        //    return getBrowseRowsTV(BrowseApiHelper.getHomeQueryTV(), MediaGroup.TYPE_HOME)
 -        //
 -        //return Pair(rows, null)
-+        // The WEB Home uses its own response model and stays on the same
-+        // authenticated client for all of its continuations.
-+        val recommendations = try {
-+            loadHomeRecommendationsWeb()
-+        } catch (e: Exception) {
-+            null
-+        }
-+        val tvHome = getBrowseRowsTV(BrowseApiHelper::getHomeQuery, MediaGroup.TYPE_HOME)
-+        if (recommendations == null) return tvHome
-+        // Keep all TV shelves and their continuation token; do not substitute
-+        // a web continuation token into the TV parser.
-+        return Pair(listOf(recommendations) + tvHome?.first.orEmpty(), tvHome?.second)
-+    }
- 
+-
 -        return getBrowseRowsTV(BrowseApiHelper::getHomeQuery, MediaGroup.TYPE_HOME)
-+    private fun loadHomeRecommendationsWeb(): MediaGroup? {
-+        val options = MediaGroupOptions.create(MediaGroup.TYPE_HOME)
-+        val result = RetrofitHelper.get(
-+            mBrowseApi.getBrowseResult(BrowseApiHelper.getHomeQueryWeb()), true
-+        ) ?: return null
-+        val row = BrowseMediaGroup(result, options)
-+        row.setTitle("Recommended (YouTube)")
-+
-+        val items = mutableListOf<MediaItem?>()
-+        val videos = mutableSetOf<String>()
-+        val keys = mutableSetOf<String>()
-+        fun collect(group: MediaGroup) {
-+            group.mediaItems?.forEach { item ->
-+                val id = item?.videoId
-+                if (!id.isNullOrEmpty() && videos.add(id)) items.add(item)
-+            }
-+        }
-+        collect(row)
-+        var page: MediaGroup = row
-+        // Continue through empty/fully watched pages, but bound network work
-+        // and never loop over a repeated token.
-+        repeat(5) {
-+            if (items.size >= 100) return@repeat
-+            val key = page.nextPageKey ?: return@repeat
-+            if (!keys.add(key)) return@repeat
-+            val next = try {
-+                continueGroupWeb(page, true)?.firstOrNull()
-+            } catch (e: Exception) {
-+                null
-+            } ?: return@repeat
-+            collect(next)
-+            page = next
-+        }
-+        if (items.isEmpty()) return null
-+        row.setMediaItems(items)
-+        row.setNextPageKey(page.nextPageKey?.takeUnless { keys.contains(it) })
-+        return row
++        // Exercise only the Android TV identity. Use the TV response parser
++        // and keep the standard Home filter flags.
++        return getBrowseRowsTV(BrowseApiHelper::getHomeQuery, MediaGroup.TYPE_HOME, MediaGroup.TYPE_HOME)
      }
  
      fun getTrending(): List<MediaGroup?>? {
-@@ -427,7 +470,7 @@ internal open class BrowseService2 {
-             is ShelfSectionMediaGroup -> continueGroupTV(group)
-             is BrowseMediaGroupTV, is MergedMediaGroup -> continueGroupTV(group)
-             is WatchNexContinuationMediaGroup -> continueGroupTV(group)
--            else -> continueGroupWeb(group)?.firstOrNull()
-+            else -> continueGroupWeb(group, group?.type == MediaGroup.TYPE_HOME)?.firstOrNull()
+@@ -433,7 +429,9 @@ internal open class BrowseService2 {
+ 
+     fun continueEmptyGroup(group: MediaGroup?): List<MediaGroup?>? {
+         if (group?.nextPageKey != null) {
+-            return continueGroupTV(group)?.let { listOf(it) } ?: continueGroupWeb(group)
++            val tv = continueGroupTV(group)?.let { listOf(it) }
++            // Home tokens belong to the same Android TV identity, never the web parser.
++            return if (group.type == MediaGroup.TYPE_HOME) tv else tv ?: continueGroupWeb(group)
+         } else if (group?.channelId != null) {
+             return continueTabWeb(group)?.let { listOf(it) }
          }
+@@ -445,6 +443,14 @@ internal open class BrowseService2 {
+         return continueSectionListTV(nextPageKey, groupType)
      }
+ 
++    private fun requestTVContinuation(options: MediaGroupOptions, nextPageKey: String) =
++        BrowseApiHelper.getContinuationQuery(options.clientTV, nextPageKey).let { query ->
++            if (options.groupType == MediaGroup.TYPE_HOME) {
++                mBrowseApi.getHomeContinuationAndroidTV(DefaultHeaders.USER_AGENT_ATV_COMBINED,
++                    BrowseApiHelper.withAndroidTVHomeIdentity(query))
++            } else mBrowseApi.getContinuationResultTV(query)
++        }
++
+     private fun continueSectionListTV(nextPageKey: String?, groupType: Int): Pair<List<MediaGroup?>?, String?>? {
+         if (nextPageKey == null) {
+             return null
+@@ -452,7 +458,7 @@ internal open class BrowseService2 {
+ 
+         val options = MediaGroupOptions.create(groupType)
+         val continuationResult =
+-            mBrowseApi.getContinuationResultTV(BrowseApiHelper.getContinuationQuery(options.clientTV, nextPageKey))
++            requestTVContinuation(options, nextPageKey)
+ 
+         return RetrofitHelper.get(continuationResult)?.let {
+             val result = mutableListOf<MediaGroup?>()
+@@ -502,7 +508,7 @@ internal open class BrowseService2 {
+ 
+         val options = MediaGroupOptions.create(group.type)
+         val continuationResult =
+-            mBrowseApi.getContinuationResultTV(BrowseApiHelper.getContinuationQuery(options.clientTV, group.nextPageKey))
++            requestTVContinuation(options, group.nextPageKey)
+ 
+         return RetrofitHelper.get(continuationResult)?.let {
+             // Prepare to move LIVE items to the top. Multiple results should be combined first.
+@@ -534,7 +540,11 @@ internal open class BrowseService2 {
+     private fun getBrowseRowsTV(query: (AppClient) -> String, sectionType: Int, gridType: Int = MediaGroup.TYPE_UNDEFINED): Pair<List<MediaGroup?>?, String?>? {
+         val rowsOptions = MediaGroupOptions.create(sectionType)
+         val gridOptions = MediaGroupOptions.create(gridType)
+-        val browseResult = mBrowseApi.getBrowseResultTV(query(rowsOptions.clientTV))
++        val browseQuery = query(rowsOptions.clientTV)
++        val browseResult = if (sectionType == MediaGroup.TYPE_HOME) {
++            mBrowseApi.getHomeResultAndroidTV(DefaultHeaders.USER_AGENT_ATV_COMBINED,
++                BrowseApiHelper.withAndroidTVHomeIdentity(browseQuery))
++        } else mBrowseApi.getBrowseResultTV(browseQuery)
+ 
+         return RetrofitHelper.get(browseResult)?.let {
+             val result = mutableListOf<MediaGroup?>()
+@@ -600,7 +610,7 @@ internal open class BrowseService2 {
+                 break
+ 
+             val result =
+-                mBrowseApi.getContinuationResultTV(BrowseApiHelper.getContinuationQuery(options.clientTV, combinedKey))
++                requestTVContinuation(options, combinedKey)
+ 
+             combinedKey = null
  
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
 index e6061e2..8876ce2 100644
