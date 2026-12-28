@@ -1,32 +1,109 @@
-diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
-index de110cc..6050040 100644
---- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
-+++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/MediaGroupOptions.kt
-@@ -16,6 +16,10 @@ internal class MediaGroupOptions private constructor(val removeShorts: Boolean =
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
+index 6b5d297..a3a15e7 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
+@@ -60,6 +60,10 @@ internal object BrowseApiHelper {
+         return PostDataHelper.createQuery(client.browseTemplate, HOME_TV)
+     }
  
-     companion object {
-         fun create(groupType: Int, channelId: String? = null): MediaGroupOptions {
-+            // Home follows the modern TV feed without local content-ranking filters.
-+            // Other sections retain their existing user preferences.
-+            if (groupType == MediaGroup.TYPE_HOME) return MediaGroupOptions(groupType = groupType)
++    fun getHomeQueryWeb(): String {
++        return PostDataHelper.createQuery(AppClient.WEB.browseTemplate, WHAT_TO_WATCH)
++    }
 +
-             val data = MediaServiceData.instance()
-             val removeShorts = (MediaGroup.TYPE_SUBSCRIPTIONS == groupType && data.isContentHidden(MediaServiceData.CONTENT_SHORTS_SUBSCRIPTIONS))
-                     || (MediaGroup.TYPE_HOME == groupType && data.isContentHidden(MediaServiceData.CONTENT_SHORTS_HOME))
+     fun getTrendingQuery(client: AppClient): String {
+         return PostDataHelper.createQuery(client.browseTemplate, TRENDING)
+     }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
+index ad4bafa..2f77493 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
+@@ -23,14 +23,57 @@ internal open class BrowseService2 {
+     //}
+ 
+     fun getHome(): Pair<List<MediaGroup?>?, String?>? {
+-        //val rows = getBrowseRows(BrowseApiHelper.getHomeQueryWeb(), MediaGroup.TYPE_HOME)
+-        //
+-        //if (rows?.all { it?.isEmpty == true } != false) // in anonymous mode WEB home page is empty
+-        //    return getBrowseRowsTV(BrowseApiHelper.getHomeQueryTV(), MediaGroup.TYPE_HOME)
+-        //
+-        //return Pair(rows, null)
++        // The WEB Home uses its own response model and stays on the same
++        // authenticated client for all of its continuations.
++        val recommendations = try {
++            loadHomeRecommendationsWeb()
++        } catch (e: Exception) {
++            null
++        }
++        val tvHome = getBrowseRowsTV(BrowseApiHelper::getHomeQuery, MediaGroup.TYPE_HOME)
++        if (recommendations == null) return tvHome
++        // Keep all TV shelves and their continuation token; do not substitute
++        // a web continuation token into the TV parser.
++        return Pair(listOf(recommendations) + tvHome?.first.orEmpty(), tvHome?.second)
++    }
+ 
+-        return getBrowseRowsTV(BrowseApiHelper::getHomeQuery, MediaGroup.TYPE_HOME)
++    private fun loadHomeRecommendationsWeb(): MediaGroup? {
++        val options = MediaGroupOptions.create(MediaGroup.TYPE_HOME)
++        val result = RetrofitHelper.get(
++            mBrowseApi.getBrowseResult(BrowseApiHelper.getHomeQueryWeb()), true
++        ) ?: return null
++        val row = BrowseMediaGroup(result, options)
++        row.setTitle("Recommended (YouTube)")
++
++        val items = mutableListOf<MediaItem?>()
++        val videos = mutableSetOf<String>()
++        val keys = mutableSetOf<String>()
++        fun collect(group: MediaGroup) {
++            group.mediaItems?.forEach { item ->
++                val id = item?.videoId
++                if (!id.isNullOrEmpty() && videos.add(id)) items.add(item)
++            }
++        }
++        collect(row)
++        var page: MediaGroup = row
++        // Continue through empty/fully watched pages, but bound network work
++        // and never loop over a repeated token.
++        repeat(5) {
++            if (items.size >= 100) return@repeat
++            val key = page.nextPageKey ?: return@repeat
++            if (!keys.add(key)) return@repeat
++            val next = try {
++                continueGroupWeb(page, true)?.firstOrNull()
++            } catch (e: Exception) {
++                null
++            } ?: return@repeat
++            collect(next)
++            page = next
++        }
++        if (items.isEmpty()) return null
++        row.setMediaItems(items)
++        row.setNextPageKey(page.nextPageKey?.takeUnless { keys.contains(it) })
++        return row
+     }
+ 
+     fun getTrending(): List<MediaGroup?>? {
+@@ -427,7 +470,7 @@ internal open class BrowseService2 {
+             is ShelfSectionMediaGroup -> continueGroupTV(group)
+             is BrowseMediaGroupTV, is MergedMediaGroup -> continueGroupTV(group)
+             is WatchNexContinuationMediaGroup -> continueGroupTV(group)
+-            else -> continueGroupWeb(group)?.firstOrNull()
++            else -> continueGroupWeb(group, group?.type == MediaGroup.TYPE_HOME)?.firstOrNull()
+         }
+     }
+ 
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
-index e6061e2..b30668d 100644
+index e6061e2..a0151e1 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
-@@ -35,7 +35,9 @@ import io.reactivex.ObservableEmitter;
+@@ -35,6 +35,8 @@ import io.reactivex.ObservableEmitter;
  
  import java.util.ArrayList;
  import java.util.Collections;
 +import java.util.HashSet;
- import java.util.List;
 +import java.util.Set;
+ import java.util.List;
  
  class YouTubeContentService implements ContentService {
-     private static final String TAG = YouTubeContentService.class.getSimpleName();
 @@ -264,7 +266,7 @@ class YouTubeContentService implements ContentService {
          return RxHelper.create(emitter -> {
              checkSigned();
@@ -40,33 +117,33 @@ index e6061e2..b30668d 100644
          return RxHelper.fromCallable(() -> getChannelSearch(channelId, query));
      }
  
-+    // Home continuations can restart the feed. Preserve the server order and don't emit repeated pages.
++    // Home is paged by token, not shelf title. Empty filtered pages can
++    // still have a valid next token, and different pages can share titles.
 +    private void emitHomeGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> page) {
 +        Set<String> requestedKeys = new HashSet<>();
 +        Set<List<String>> seenPages = new HashSet<>();
-+        for (int count = 0; count < 50 && page != null && !emitter.isDisposed(); count++) {
++        for (int count = 0; count < 24 && page != null && !emitter.isDisposed(); count++) {
 +            List<MediaGroup> groups = page.getFirst();
-+            if (groups == null || groups.isEmpty()) break;
-+
-+            List<String> identity = new ArrayList<>();
-+            boolean hasItems = false;
-+            for (MediaGroup group : groups) {
-+                if (group == null) continue;
-+                identity.add("row:" + group.getTitle());
-+                List<MediaItem> items = group.getMediaItems();
-+                if (items == null) continue;
-+                for (MediaItem item : items) {
-+                    if (item == null) continue;
-+                    hasItems = true;
-+                    identity.add("item:" + item.getVideoId() + ":" + item.getPlaylistId() + ":" + item.getChannelId() + ":" + item.getTitle());
++            if (groups != null && !groups.isEmpty()) {
++                List<String> identity = new ArrayList<>();
++                boolean hasItems = false;
++                for (MediaGroup group : groups) {
++                    if (group == null) continue;
++                    identity.add("row:" + group.getTitle());
++                    List<MediaItem> items = group.getMediaItems();
++                    if (items == null) continue;
++                    for (MediaItem item : items) {
++                        if (item == null) continue;
++                        hasItems = true;
++                        identity.add("item:" + item.getVideoId() + ":" + item.getPlaylistId() + ":" + item.getChannelId());
++                    }
 +                }
++                if (hasItems && !seenPages.add(identity)) break;
++                emitGroupsPartial(emitter, groups);
 +            }
-+            if (hasItems && !seenPages.add(identity)) break;
-+
-+            emitGroupsPartial(emitter, groups);
-+            String nextKey = page.getSecond();
-+            if (emitter.isDisposed() || count == 49 || nextKey == null || !requestedKeys.add(nextKey)) break;
-+            page = getBrowseService2().continueSectionList(nextKey, MediaGroup.TYPE_HOME);
++            String key = page.getSecond();
++            if (emitter.isDisposed() || count == 23 || key == null || !requestedKeys.add(key)) break;
++            page = getBrowseService2().continueSectionList(key, MediaGroup.TYPE_HOME);
 +        }
 +        if (!emitter.isDisposed()) emitter.onComplete();
 +    }
@@ -74,15 +151,28 @@ index e6061e2..b30668d 100644
      private void emitGroups(ObservableEmitter<List<MediaGroup>> emitter, kotlin.Pair<List<MediaGroup>, String> groupsAndKey) {
          emitGroupsPartial(emitter, groupsAndKey);
  
-diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
---- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
-+++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseApiHelper.kt
-@@ -57,7 +57,7 @@
-     private const val CONTINUATION = "\"continuation\":\"%s\""
+@@ -477,9 +510,21 @@ class YouTubeContentService implements ContentService {
+                     collector = new ArrayList<>();
+                 }
  
-     fun getHomeQuery(client: AppClient): String {
--        return PostDataHelper.createQuery(client.browseTemplate, HOME_TV)
-+        return PostDataHelper.createQuery(client.browseTemplate, WHAT_TO_WATCH)
-     }
- 
-     fun getTrendingQuery(client: AppClient): String {
+-                List<MediaGroup> sections = getBrowseService2().continueEmptyGroup(group);
+-
+-                if (sections != null) {
++                List<MediaGroup> sections;
++                if (group.getType() == MediaGroup.TYPE_HOME && group.getNextPageKey() != null) {
++                    MediaGroup next = group;
++                    Set<String> keys = new HashSet<>();
++                    for (int i = 0; i < 5 && next != null && next.isEmpty() && !emitter.isDisposed(); i++) {
++                        String key = next.getNextPageKey();
++                        if (key == null || !keys.add(key)) break;
++                        List<MediaGroup> batch = getBrowseService2().continueEmptyGroup(next);
++                        next = batch != null && !batch.isEmpty() ? batch.get(0) : null;
++                    }
++                    sections = next != null && !next.isEmpty() ? Collections.singletonList(next) : null;
++                } else {
++                    sections = getBrowseService2().continueEmptyGroup(group);
++                }
++                if (sections != null && !emitter.isDisposed()) {
+                     emitter.onNext(sections);
+                 }
+             } else {
